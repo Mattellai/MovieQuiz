@@ -1,121 +1,158 @@
 import UIKit
 
+// MARK: - Constants
+
+private enum Constants {
+    static let imageCornerRadius: CGFloat = 20
+    static let answerBorderWidth: CGFloat = 8
+    static let questionsCount = 10
+    static let answerDisplayDuration: TimeInterval = 1.0
+}
+
 final class MovieQuizViewController: UIViewController {
-    // MARK: - Lifecycle
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        imageView.layer.masksToBounds = true
-        imageView.layer.cornerRadius = 20
-        let firstQuestion = questions[currentQuestionIndex]
-        let viewModel = convert(model: firstQuestion)
-        show(quiz: viewModel)
-    }
-    private struct QuizQuestion {
-        let image: String
-        let text: String
-        let correctAnswer: Bool
-    }
-    private struct QuizStepViewModel {
-        let image: UIImage
-        let question: String
-        let questionNumber: String
-    }
-    private struct QuizResultsViewModel {
-        let title: String
-        let text: String
-        let buttonText: String
-    }
-    private let questions: [QuizQuestion] = [
-        QuizQuestion(image: "The Godfather", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "The Dark Knight", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "Kill Bill", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "The Avengers", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "Deadpool", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "The Green Knight", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: true),
-        QuizQuestion(image: "Old", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: false),
-        QuizQuestion(image: "The Ice Age Adventures of Buck Wild", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: false),
-        QuizQuestion(image: "Tesla", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: false),
-        QuizQuestion(image: "Vivarium", text: "Рейтинг этого фильма больше чем 6?", correctAnswer: false)
-    ]
-    @IBAction private func yesButtonClicked(_ sender: Any) {
-        let currentQuestion = questions[currentQuestionIndex]
-        let givenAnswer = true
-        
-        showAnswerResult(isCorrect: givenAnswer == currentQuestion.correctAnswer)
-    }
-    
-    @IBAction private func noButtonClicked(_ sender: Any) {
-        let currentQuestion = questions[currentQuestionIndex]
-        let givenAnswer = false
-        
-        showAnswerResult(isCorrect: givenAnswer == currentQuestion.correctAnswer)
-    }
-    
+    // MARK: - IBOutlets
+
     @IBOutlet private var counterLabel: UILabel!
     @IBOutlet private var imageView: UIImageView!
     @IBOutlet private var textLabel: UILabel!
     @IBOutlet private weak var noButton: UIButton!
     @IBOutlet private weak var yesButton: UIButton!
+
+    // MARK: - Private Properties
+
+    private let alertPresenter = ResultAlertPresenter()
+    private let statisticService: StatisticServiceProtocol = StatisticService()
+    private var questionFactory: QuestionFactoryProtocol?
+    private var currentQuestion: QuizQuestion?
     private var currentQuestionIndex = 0
     private var correctAnswers = 0
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setupUI()
+        setupQuestionFactory()
+    }
+
+    // MARK: - IBActions
+
+    @IBAction private func yesButtonClicked(_ sender: Any) {
+        handleAnswer(true)
+    }
+
+    @IBAction private func noButtonClicked(_ sender: Any) {
+        handleAnswer(false)
+    }
+
+    // MARK: - Private Methods
+
+    private func setupUI() {
+        imageView.layer.masksToBounds = true
+        imageView.layer.cornerRadius = Constants.imageCornerRadius
+        setAnswerButtonsEnabled(false)
+    }
+
+    private func setupQuestionFactory() {
+        let factory = QuestionFactory()
+        factory.delegate = self
+        questionFactory = factory
+        factory.requestNextQuestion()
+    }
+
+    private func handleAnswer(_ answer: Bool) {
+        guard let currentQuestion,
+              yesButton.isEnabled,
+              noButton.isEnabled else {
+            return
+        }
+
+        showAnswerResult(isCorrect: answer == currentQuestion.correctAnswer)
+    }
+
+    private func setAnswerButtonsEnabled(_ isEnabled: Bool) {
+        yesButton.isEnabled = isEnabled
+        noButton.isEnabled = isEnabled
+    }
+
     private func convert(model: QuizQuestion) -> QuizStepViewModel {
-        return QuizStepViewModel(image: UIImage(named: model.image) ?? UIImage(), question: model.text, questionNumber: "\(currentQuestionIndex + 1)/\(questions.count)"
+        return QuizStepViewModel(
+            image: UIImage(named: model.image) ?? UIImage(),
+            question: model.text,
+            questionNumber: "\(currentQuestionIndex + 1)/\(Constants.questionsCount)"
         )
     }
+
     private func show(quiz step: QuizStepViewModel) {
         imageView.image = step.image
         textLabel.text = step.question
         counterLabel.text = step.questionNumber
-        yesButton.isEnabled = true
-        noButton.isEnabled = true
+        setAnswerButtonsEnabled(true)
         imageView.layer.borderWidth = 0
     }
+
     private func showAnswerResult(isCorrect: Bool) {
-        yesButton.isEnabled = false
-        noButton.isEnabled = false
+        setAnswerButtonsEnabled(false)
+        imageView.layer.borderWidth = Constants.answerBorderWidth
         if isCorrect == false {
-            imageView.layer.borderWidth = 8
             imageView.layer.borderColor = UIColor(named: "YP Red (iOS)")?.cgColor
         } else {
-            imageView.layer.borderWidth = 8
             imageView.layer.borderColor = UIColor(named: "YP Green (iOS)")?.cgColor
             correctAnswers += 1
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Constants.answerDisplayDuration) { [weak self] in
+            guard let self = self else { return }
             self.showNextQuestionOrResult()
         }
     }
+
     private func showNextQuestionOrResult() {
-        if currentQuestionIndex == questions.count - 1 {
-            let text = "Ваш результат: \(correctAnswers)/\(questions.count)"
-            let viewModel = QuizResultsViewModel(title: "Этот раунд окончен!", text: text, buttonText: "Сыграть ещё раз")
-            show(quiz: viewModel)
+        if currentQuestionIndex == Constants.questionsCount - 1 {
+            statisticService.store(correct: correctAnswers, total: Constants.questionsCount)
+            let text = correctAnswers == Constants.questionsCount
+                ? "Поздравляем, вы ответили на \(correctAnswers) из \(Constants.questionsCount)!"
+                : "Вы ответили на \(correctAnswers) из \(Constants.questionsCount), попробуйте ещё раз!"
+            let bestGame = statisticService.bestGame
+            let accuracy = String(format: "%.2f", statisticService.totalAccuracy)
+            let message = """
+            \(text)
+            Сыграно игр: \(statisticService.gamesCount)
+            Рекорд: \(bestGame.correct)/\(bestGame.total) (\(bestGame.date.dateTimeString))
+            Средняя точность: \(accuracy)%
+            """
+            let alertModel = AlertModel(
+                title: "Этот раунд окончен!",
+                message: message,
+                buttonText: "Сыграть ещё раз"
+            ) { [weak self] in
+                guard let self = self else { return }
+                self.currentQuestionIndex = 0
+                self.correctAnswers = 0
+                self.imageView.layer.borderWidth = 0
+                self.questionFactory?.requestNextQuestion()
+            }
+            alertPresenter.show(in: self, model: alertModel)
         } else {
             currentQuestionIndex += 1
-            let nextQuestion = questions[currentQuestionIndex]
-            let viewModel = convert(model: nextQuestion)
-            show(quiz: viewModel)
+            questionFactory?.requestNextQuestion()
         }
     }
-    private func show(quiz result: QuizResultsViewModel) {
-        let alert = UIAlertController(
-            title: result.title,
-            message: result.text,
-            preferredStyle: .alert)
-        
-        let action = UIAlertAction(title: result.buttonText, style: .default) {_ in
-            self.currentQuestionIndex = 0
-            self.correctAnswers = 0
-            
-            self.imageView.layer.borderWidth = 0
-            
-            let firstQuestion = self.questions[self.currentQuestionIndex]
-            let viewModel = self.convert(model: firstQuestion)
-            self.show(quiz: viewModel)
+}
+
+// MARK: - QuestionFactoryDelegate
+
+extension MovieQuizViewController: QuestionFactoryDelegate {
+    func didReceiveNextQuestion(question: QuizQuestion?) {
+        guard let question = question else {
+            return
         }
-        alert.addAction(action)
-        
-        self.present(alert, animated: true, completion: nil)
+
+        currentQuestion = question
+        let viewModel = convert(model: question)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.show(quiz: viewModel)
+        }
     }
 }
 
